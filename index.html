@@ -82,7 +82,7 @@
   .months .row .name { font-size: 16px; }
   .bar { height: 6px; border-radius: 3px; background: var(--exp); margin-top: 6px; }
 
-  nav { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
+  nav { z-index: 30; position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
     display: flex; background: rgba(28,28,30,.92); backdrop-filter: blur(12px); border-radius: 999px; padding: 6px; border: 1px solid var(--line); }
   nav button { flex: 1; padding: 8px 0; border-radius: 999px; font-size: 12px; color: var(--sub); display: flex; flex-direction: column; align-items: center; gap: 2px; }
   nav button svg { width: 24px; height: 24px; }
@@ -94,7 +94,7 @@
 
   /* 入力・修正画面 */
   .sheet { position: fixed; inset: 0; z-index: 20; background: #1c1c1e; overflow-y: auto; display: none;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+    padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
   .sheet.on { display: block; }
   .sh-top { position: sticky; top: 0; z-index: 1; background: #000; display: flex; align-items: center; justify-content: center; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; }
   .sh-top .close { bottom: 12px; }
@@ -129,10 +129,10 @@
 <div id="app"><div class="loading">読み込み中…</div></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="入力"></div>
 <nav>
-  <button onclick="edit(0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 6l3 3"/></svg>入力</button>
+  <button id="nav-in" onclick="edit(0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 6l3 3"/></svg>入力</button>
   <button id="nav-cal" onclick="go('cal')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>カレンダー</button>
   <button id="nav-rep" onclick="go('rep')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg>レポート</button>
-  <button onclick="reload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>更新</button>
+  <button onclick="if (F) closeSheet(); reload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>更新</button>
 </nav>
 
 <script>
@@ -184,7 +184,7 @@ function load() {
   });
 }
 function reload() { document.getElementById('app').innerHTML = '<div class="loading">読み込み中…</div>'; load(); }
-function go(v) { st.view = v; st.open = null; try { localStorage.setItem('kb-view', v); } catch (e) {} render(); window.scrollTo(0, 0); }
+function go(v) { if (F) closeSheet(); st.view = v; st.open = null; try { localStorage.setItem('kb-view', v); } catch (e) {} render(); window.scrollTo(0, 0); }
 
 const yen = n => Math.round(n).toLocaleString('ja-JP');
 const pad = n => String(n).padStart(2, '0');
@@ -237,8 +237,14 @@ function edit(row) {
   drawSheet();
   document.getElementById('sheet').classList.add('on');
   document.body.style.overflow = 'hidden';
+  navState();
 }
-function closeSheet() { F = null; document.getElementById('sheet').classList.remove('on'); document.body.style.overflow = ''; }
+function closeSheet() { F = null; document.getElementById('sheet').classList.remove('on'); document.body.style.overflow = ''; navState(); }
+function navState() {
+  document.getElementById('nav-in').classList.toggle('on', !!F);
+  document.getElementById('nav-cal').classList.toggle('on', !F && st.view === 'cal');
+  document.getElementById('nav-rep').classList.toggle('on', !F && st.view === 'rep');
+}
 function fmtDate(d) { const t = new Date(d + 'T00:00'); return t.getFullYear() + '年' + (t.getMonth() + 1) + '月' + t.getDate() + '日 (' + WD[t.getDay()] + ')'; }
 function drawSheet() {
   const cats = F.inc ? INC_CATS : EXP_CATS;
@@ -403,8 +409,7 @@ function render() {
   if (!DATA) return;
   if (F) return;
   document.getElementById('app').innerHTML = st.view === 'cal' ? calendar() : report();
-  document.getElementById('nav-cal').classList.toggle('on', st.view === 'cal');
-  document.getElementById('nav-rep').classList.toggle('on', st.view === 'rep');
+  navState();
 }
 load();
 </script>
