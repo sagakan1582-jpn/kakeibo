@@ -122,6 +122,10 @@
   .btn.danger { background: transparent; color: var(--sun); border: 1px solid var(--sun); }
   .btn.danger.armed { background: var(--sun); color: #fff; }
   .btn:disabled { opacity: .5; }
+  .sub-note { color: var(--sub); font-size: 13px; padding: 0 16px 10px; }
+  .row.off { opacity: .5; }
+  .row .name small { white-space: normal; }
+  .sh-top .title { padding: 6px 0; }
   .f-err { color: var(--sun); text-align: center; min-height: 1.2em; padding-top: 8px; font-size: 14px; }
 </style>
 </head>
@@ -132,6 +136,7 @@
   <button id="nav-in" onclick="edit(0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 6l3 3"/></svg>入力</button>
   <button id="nav-cal" onclick="go('cal')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>カレンダー</button>
   <button id="nav-rep" onclick="go('rep')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg>レポート</button>
+  <button id="nav-sub" onclick="go('sub')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>サブスク</button>
   <button onclick="if (F) closeSheet(); reload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>更新</button>
 </nav>
 
@@ -143,6 +148,7 @@ try { if (K) localStorage.setItem('kb-k', K); else K = localStorage.getItem('kb-
 function apiGet() {
   return fetch(API + '?api=view&token=' + encodeURIComponent(K)).then(r => r.json()).then(j => {
     if (!j.ok) throw new Error(j.error === 'token' ? '合言葉が違います' : (j.error || '読み込めませんでした'));
+    SUBS = j.subs === undefined ? null : j.subs;
     return j.rows;
   });
 }
@@ -171,7 +177,7 @@ EXP_CATS.concat(INC_CATS).forEach(c => { ICONS[c[0]] = c[1]; COLORS[c[0]] = c[2]
 const EXTRA = ['#ff9f0a','#30d158','#64d2ff','#bf5af2','#ff375f','#ffd60a','#ac8e68'];
 const WD = ['日','月','火','水','木','金','土'];
 
-let DATA = null;
+let DATA = null, SUBS = [];
 const st = { view: 'cal', mode: 'month', side: 'exp', y: 0, m: 0, sel: null, open: null };
 (function () { const n = new Date(); st.y = n.getFullYear(); st.m = n.getMonth() + 1; })();
 try { const v = localStorage.getItem('kb-view'); if (v) st.view = v; } catch (e) {}
@@ -241,12 +247,14 @@ function edit(row) {
 }
 function closeSheet() { F = null; document.getElementById('sheet').classList.remove('on'); document.body.style.overflow = ''; navState(); }
 function navState() {
-  document.getElementById('nav-in').classList.toggle('on', !!F);
+  document.getElementById('nav-in').classList.toggle('on', !!F && !F.sub);
   document.getElementById('nav-cal').classList.toggle('on', !F && st.view === 'cal');
   document.getElementById('nav-rep').classList.toggle('on', !F && st.view === 'rep');
+  document.getElementById('nav-sub').classList.toggle('on', (!F && st.view === 'sub') || !!(F && F.sub));
 }
 function fmtDate(d) { const t = new Date(d + 'T00:00'); return t.getFullYear() + '年' + (t.getMonth() + 1) + '月' + t.getDate() + '日 (' + WD[t.getDay()] + ')'; }
 function drawSheet() {
+  if (F.sub) return drawSubSheet();
   const cats = F.inc ? INC_CATS : EXP_CATS;
   const known = cats.some(c => c[0] === F.c);
   const list = known ? cats : cats.concat([[F.c, icon(F.c), color(F.c, 0)]]);
@@ -292,6 +300,78 @@ function fDelete() {
   if (!F.armed) { F.armed = true; drawSheet(); return; }
   F.busy = true; F.err = ''; drawSheet();
   apiPost({ action: 'delete', row: F.r, x: F.x }).then(fDone()).catch(fFail);
+}
+
+/* ---------- サブスク ---------- */
+function nextYm(ym) { let [y, m] = ym.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return y + '-' + pad(m); }
+function firstStart(day) { const n = new Date(); return n.getDate() <= day ? n.getFullYear() + '-' + pad(n.getMonth() + 1) : nextYm(n.getFullYear() + '-' + pad(n.getMonth() + 1)); }
+function nextDue(s) {
+  let ym = s.start || firstStart(s.day);
+  if (s.last && nextYm(s.last) > ym) ym = nextYm(s.last);
+  const [y, m] = ym.split('-').map(Number);
+  return m + '月' + Math.min(s.day, lastDay(y, m)) + '日';
+}
+function subsView() {
+  if (!SUBS) return '<header><div class="title">サブスク</div></header><div class="empty">サブスク機能はGoogle側の更新待ちです。<br>反映したらお知らせします。</div>';
+  const on = SUBS.filter(s => s.on), total = on.reduce((t, s) => t + s.a, 0);
+  let h = '<header><div class="title">サブスク</div></header>' +
+    '<div class="cards"><div class="card wide"><span>毎月の合計（' + on.length + '件）</span><b class="exp num">' + yen(total) + '円</b></div></div>' +
+    '<div class="sub-note">登録すると、毎月その日に支出として自動で記録されます。</div><div class="list">';
+  if (!SUBS.length) h += '<div class="empty">まだ登録がありません</div>';
+  SUBS.slice().sort((a, b) => (b.on - a.on) || (a.day - b.day)).forEach(s => {
+    const sub = ['毎月' + s.day + '日', s.p, s.on ? '次回 ' + nextDue(s) : '停止中'].filter(Boolean).join(' ・ ');
+    h += '<button class="row tap' + (s.on ? '' : ' off') + '" onclick="editSub(\'' + esc(s.id) + '\')"><div class="dot" style="background:' + color(s.c, 0) + '33">' + icon(s.c) + '</div>' +
+      '<div class="name">' + esc(s.n) + '<small>' + esc(sub) + '</small></div><div class="amt num">' + yen(s.a) + '円</div></button>';
+  });
+  return h + '</div><div class="f-actions"><button class="btn primary" onclick="editSub(\'\')">＋ サブスクを追加</button></div>';
+}
+function editSub(id) {
+  const s = id ? SUBS.find(x => x.id === id) : null;
+  if (id && !s) return;
+  F = s ? { sub: true, id: s.id, n: s.n, a: String(s.a), c: s.c, p: s.p, day: s.day, on: s.on }
+        : { sub: true, id: '', n: '', a: '', c: 'サブスク', p: '', day: new Date().getDate(), on: true };
+  F.armed = false; F.busy = false; F.err = '';
+  drawSheet();
+  document.getElementById('sheet').classList.add('on');
+  document.body.style.overflow = 'hidden';
+  navState();
+}
+function drawSubSheet() {
+  const known = EXP_CATS.some(c => c[0] === F.c);
+  const list = known ? EXP_CATS : EXP_CATS.concat([[F.c, icon(F.c), color(F.c, 0)]]);
+  const hint = F.id ? '' : '初回は ' + nextDue({ day: F.day, start: '', last: '' }) + ' に記録されます';
+  document.getElementById('sheet').innerHTML =
+    '<div class="sh-top"><div class="title">' + (F.id ? 'サブスクを修正' : 'サブスクを追加') + '</div>' +
+    '<button class="close" onclick="closeSheet()" aria-label="閉じる">✕</button></div>' +
+    '<div class="f-row"><label>名前</label><input placeholder="Netflix など" value="' + esc(F.n) + '" oninput="F.n=this.value"></div>' +
+    '<div class="f-row"><label>金額</label><input class="amt-in num" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="' + esc(F.a) + '" oninput="F.a=this.value.replace(/[^0-9]/g, \'\')"><span>円</span></div>' +
+    '<div class="f-row"><label>毎月</label><div class="date-ctl"><button onclick="sDay(-1)" aria-label="前の日">‹</button>' +
+    '<div class="date-box">' + F.day + '日' + (F.day >= 29 ? '<small style="font-weight:400;color:var(--sub)">（ない月は月末）</small>' : '') + '</div>' +
+    '<button onclick="sDay(1)" aria-label="次の日">›</button></div></div>' +
+    '<div class="f-row"><label>支払い</label><input placeholder="未入力（クレジットカードなど）" value="' + esc(F.p) + '" oninput="F.p=this.value"></div>' +
+    (F.id ? '<div class="f-row"><label>状態</label><div class="seg"><button class="' + (F.on ? 'on' : '') + '" onclick="F.on=true;drawSheet()">記録する</button>' +
+      '<button class="' + (F.on ? '' : 'on') + '" onclick="F.on=false;drawSheet()">止める</button></div></div>' : '') +
+    '<div class="f-cat-h">カテゴリー</div><div class="cats">' +
+    list.map(c => '<button class="cat' + (c[0] === F.c ? ' on' : '') + '" onclick="F.c=\'' + esc(c[0]) + '\';drawSheet()"><span class="ic">' + c[1] + '</span>' + esc(c[0]) + '</button>').join('') +
+    '</div><div class="f-actions">' +
+    '<button class="btn primary" onclick="sSave()"' + (F.busy ? ' disabled' : '') + '>' + (F.id ? '保存する' : '追加する') + '</button>' +
+    (F.id ? '<button class="btn danger' + (F.armed ? ' armed' : '') + '" onclick="sDelete()"' + (F.busy ? ' disabled' : '') + '>' + (F.armed ? 'もう一度押すと削除します' : 'このサブスクを削除') + '</button>' : '') +
+    '</div><div class="f-err">' + esc(F.err) + '</div>' +
+    (hint ? '<div class="f-err" style="color:var(--sub)">' + hint + '</div>' : '') +
+    (F.id ? '<div class="f-err" style="color:var(--sub)">削除しても、これまでの記録は残ります</div>' : '');
+}
+function sDay(n) { F.day = ((F.day - 1 + n + 31) % 31) + 1; drawSheet(); }
+function sDone() { closeSheet(); reload(); }
+function sSave() {
+  if (!F.n.trim()) { F.err = '名前を入れてください'; drawSheet(); return; }
+  if (F.a === '' || Number(F.a) <= 0) { F.err = '金額を入れてください'; drawSheet(); return; }
+  F.busy = true; F.err = ''; drawSheet();
+  apiPost({ action: 'subSave', sub: { id: F.id, n: F.n.trim(), a: Number(F.a), c: F.c, p: F.p.trim(), day: F.day, on: F.on } }).then(sDone).catch(fFail);
+}
+function sDelete() {
+  if (!F.armed) { F.armed = true; drawSheet(); return; }
+  F.busy = true; F.err = ''; drawSheet();
+  apiPost({ action: 'subDelete', id: F.id }).then(sDone).catch(fFail);
 }
 
 /* ---------- レポート ---------- */
@@ -408,7 +488,7 @@ function pick(d) { st.sel = st.sel === d ? null : d; render(); }
 function render() {
   if (!DATA) return;
   if (F) return;
-  document.getElementById('app').innerHTML = st.view === 'cal' ? calendar() : report();
+  document.getElementById('app').innerHTML = st.view === 'cal' ? calendar() : st.view === 'sub' ? subsView() : report();
   navState();
 }
 load();
